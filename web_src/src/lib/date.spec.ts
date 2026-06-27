@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatTimeAgo } from "@/lib/date";
+import { formatRelativeTime, formatTimeAgo } from "@/lib/date";
 
 describe("date", () => {
   beforeEach(() => {
@@ -24,5 +24,15 @@ describe("date", () => {
   it("omits the ago suffix when includeAgo is false", () => {
     expect(formatTimeAgo(new Date("2026-03-29T11:59:45.000Z"), false)).toBe("15s");
     expect(formatTimeAgo(new Date("2026-03-29T11:30:00.000Z"), false)).toBe("30m");
+  });
+
+  describe("formatRelativeTime", () => {
+    it("formats an ISO string relative to now", () => {
+      expect(formatRelativeTime("2026-03-29T11:30:00.000Z")).toBe("30m ago");
+    });
+
+    it("returns an empty string for invalid input", () => {
+      expect(formatRelativeTime("not-a-date")).toBe("");
+    });
   });
 });

@@ -10,3 +10,13 @@ export const formatTimeAgo = (date: Date, includeAgo = true): string => {
   const days = Math.floor(hours / 24);
   return `${days}d${suffix}`;
 };
+
+/**
+ * Formats an ISO timestamp as a human-readable relative string (e.g. "3m ago")
+ * rendered in the viewer's local timezone. Returns an empty string for invalid input.
+ */
+export const formatRelativeTime = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return formatTimeAgo(date);
+};
