@@ -1,11 +1,12 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Link as LinkIcon } from "lucide-react";
-import { useMemo } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Inbox, Link as LinkIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanvasesCanvasRun, SuperplaneComponentsNode as ComponentsNode } from "@/api-client";
-import { TimeAgo } from "@/components/TimeAgo";
+import { formatRelativeTime } from "@/lib/date";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useEventExecutions } from "@/hooks/useCanvasData";
-import { buildRunPresentation, buildNodeMap } from "@/ui/Runs/runPresentation";
+import { buildRunPresentation, buildNodeMap, shortId } from "@/ui/Runs/runPresentation";
+import { RunStatusBadge } from "@/ui/Runs/RunStatusBadge";
 import { buildExecutionChain } from "@/ui/Runs/runNodeDetailModel";
 import { toast } from "sonner";
 import { RunExecutionNodeRow } from "./RunExecutionNodeRow";
@@ -48,6 +49,40 @@ export function RunDetailPanel({
   const triggerNodeId = run.rootEvent?.nodeId;
 
   const executionChain = useMemo(() => buildExecutionChain(executions, triggerNodeId), [executions, triggerNodeId]);
+
+  // Restore focus to the element that opened the panel when it is dismissed via Escape.
+  const triggerElementRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    triggerElementRef.current = document.activeElement as HTMLElement | null;
+  }, []);
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onBack();
+        triggerElementRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onBack]);
+
+  const [runIdCopied, setRunIdCopied] = useState(false);
+  const copyResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copyResetRef.current) clearTimeout(copyResetRef.current);
+  }, []);
+
+  const copyRunId = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(run.id || "");
+      setRunIdCopied(true);
+      if (copyResetRef.current) clearTimeout(copyResetRef.current);
+      copyResetRef.current = setTimeout(() => setRunIdCopied(false), 1500);
+    } catch {
+      toast.error("Failed to copy run ID");
+    }
+  }, [run.id]);
 
   const copyRunLink = async () => {
     const url = new URL(window.location.href);
@@ -128,29 +163,64 @@ export function RunDetailPanel({
       </div>
 
       <div className="shrink-0 border-b border-b-slate-950/10 px-3 py-3">
-        <p className="truncate text-[13px] font-semibold text-gray-900">{presentation.title}</p>
-        {run.createdAt ? (
-          <div className="mt-1 flex items-center gap-1">
-            <span className="text-xs text-gray-500">
-              <TimeAgo date={run.createdAt} />
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-gray-900">{presentation.title}</p>
+          <RunStatusBadge status={presentation.status} />
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="inline-flex items-center gap-1 text-xs text-gray-500">
+            <span className="font-mono" data-testid="run-detail-id">
+              {shortId(run.id)}
             </span>
             <button
               type="button"
-              title="Copy link to run"
+              aria-label="Copy run ID"
+              title="Copy run ID"
               className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-600"
-              onClick={copyRunLink}
+              onClick={copyRunId}
+              data-testid="run-detail-copy-id"
             >
-              <LinkIcon className="h-3 w-3" />
+              <Copy className="h-3 w-3" />
             </button>
-          </div>
-        ) : null}
+            {runIdCopied ? (
+              <span className="text-emerald-600" role="status" data-testid="run-detail-copied">
+                Copied!
+              </span>
+            ) : null}
+          </span>
+          {run.createdAt ? (
+            <time
+              dateTime={run.createdAt}
+              title={run.createdAt}
+              aria-label={run.createdAt}
+              className="text-xs text-gray-500"
+              data-testid="run-detail-timestamp"
+            >
+              {formatRelativeTime(run.createdAt)}
+            </time>
+          ) : null}
+          <button
+            type="button"
+            title="Copy link to run"
+            className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-600"
+            onClick={copyRunLink}
+          >
+            <LinkIcon className="h-3 w-3" />
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto" data-testid="run-detail-node-list">
         {executionsQuery.isLoading ? (
           <p className="px-3 py-4 text-xs text-gray-400">Loading nodes...</p>
         ) : executionChain.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-gray-400">No executed nodes in this run.</p>
+          <div
+            className="flex h-full flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+            data-testid="run-detail-empty"
+          >
+            <Inbox className="h-8 w-8 text-gray-300" aria-hidden="true" />
+            <p className="text-xs text-gray-400">No steps recorded for this run</p>
+          </div>
         ) : (
           executionChain.map((nodeId) => {
             const isTrigger = nodeId === triggerNodeId;
