@@ -1,10 +1,14 @@
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+import { MermaidDiagram } from "@/components/MermaidDiagram";
+import { NodeChip } from "@/components/NodeChip";
 import { cn } from "@/lib/utils";
+import { MERMAID_BLOCK_CLASS, parseNodeRefUrl, remarkMermaid, remarkNodeRefs } from "@/utils/markdownPlugins";
 
 /**
  * Tailwind class string shared by every full-document markdown renderer in the
@@ -46,6 +50,49 @@ const MARKDOWN_SANITIZE_SCHEMA = {
   attributes: {
     ...(defaultSchema.attributes ?? {}),
     details: [...(defaultSchema.attributes?.details ?? []), "open"],
+    // Allow the wrapper `<div class="mermaid-diagram">` emitted by remarkMermaid
+    // through so the renderer can swap it for the interactive diagram component.
+    div: [...(defaultSchema.attributes?.div ?? []), ["className", MERMAID_BLOCK_CLASS]],
+  },
+};
+
+/**
+ * Reduce react-markdown text children (string or nested arrays) to a plain
+ * string. Used to recover the raw mermaid source from the wrapper div's
+ * children before handing it to the diagram renderer.
+ */
+function childrenToText(children: ReactNode): string {
+  if (children == null || children === false || children === true) return "";
+  if (typeof children === "string") return children;
+  if (typeof children === "number") return String(children);
+  if (Array.isArray(children)) return children.map(childrenToText).join("");
+  return "";
+}
+
+/**
+ * react-markdown component overrides shared by every markdown surface:
+ * `@node` reference anchors become clickable {@link NodeChip}s and the
+ * mermaid wrapper div becomes a rendered {@link MermaidDiagram}.
+ */
+const MARKDOWN_COMPONENTS = {
+  a({ href, children, ...props }: ComponentPropsWithoutRef<"a">) {
+    const nodeId = parseNodeRefUrl(href);
+    if (nodeId) return <NodeChip nodeId={nodeId} />;
+    return (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    );
+  },
+  div({ className, children, ...props }: ComponentPropsWithoutRef<"div">) {
+    if (typeof className === "string" && className.split(/\s+/).includes(MERMAID_BLOCK_CLASS)) {
+      return <MermaidDiagram code={childrenToText(children)} />;
+    }
+    return (
+      <div className={className} {...props}>
+        {children}
+      </div>
+    );
   },
 };
 
@@ -71,8 +118,9 @@ export function MarkdownContent({ content, className, "data-testid": dataTestId 
   return (
     <div className={cn(MARKDOWN_CONTENT_CLASSES, className)} data-testid={dataTestId}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
+        remarkPlugins={[remarkGfm, remarkBreaks, remarkMermaid, remarkNodeRefs]}
         rehypePlugins={[rehypeRaw, [rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA]]}
+        components={MARKDOWN_COMPONENTS}
       >
         {normalized}
       </ReactMarkdown>
